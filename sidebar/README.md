@@ -6,6 +6,9 @@ work is open, what to pick up next, and a one-step way to start Claude working
 on an initiative.
 
 ```
+claudecode-brindley-sidebar
+feature-x · fix-title-bar
+────────────────────────────────────────
 3 active, 12 draft · 4 deferred, 31 done
 
 ▶ Pick up next 3
@@ -14,6 +17,10 @@ on an initiative.
 ◆   in#14 Replay already-ingested batches
 ```
 
+- **Header.** The project (the main repository's folder, the same in every
+  worktree), then the worktree and branch: the branch alone in the main
+  checkout, the short commit on a detached HEAD, then a rule. It tells one
+  Claude window from another.
 - **Counts.** `active` is in-progress and designed work. `done` covers done,
   abandoned and superseded.
 - **Pick up next.** Active rows, at most `maxRows` of them. Press the header to

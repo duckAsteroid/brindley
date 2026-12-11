@@ -35,6 +35,9 @@ export type Detail = { ref: string; goal: string; updated: string | null; blocke
 
 export type PaneView = { mode: 'list' } | { mode: 'detail'; ref: string; detail: Detail | null }
 
+/** The pane's header: the project, then the worktree and/or branch (null when unknown). */
+export type Header = { project: string; place: string | null }
+
 declare module 'claude-code' {
   interface PluginState {
     'brindley-sidebar': {
@@ -42,6 +45,8 @@ declare module 'claude-code' {
       load: Shaped<Load | null>
       view: Shaped<PaneView>
       expanded: Shaped<boolean>
+      /** The project and its worktree or branch; null before the first detect. */
+      header: Shaped<Header | null>
     }
   }
 }

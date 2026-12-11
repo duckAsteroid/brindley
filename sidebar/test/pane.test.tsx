@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import type { Initiative, Load, PaneView } from '../types'
+import type { Header, Initiative, Load, PaneView } from '../types'
 import { reconcileView } from '../hooks/lib/pane'
 
 const PANE = {
@@ -17,9 +17,9 @@ const PANE = {
   },
 } as const
 
-const SHAPES: Record<string, string> = { load: 'load-2', view: 'view-1', expanded: 'expanded-1' }
+const SHAPES: Record<string, string> = { load: 'load-2', view: 'view-1', expanded: 'expanded-1', header: 'header-1' }
 
-type Seeds = { load?: Load | null; view?: PaneView; expanded?: boolean }
+type Seeds = { load?: Load | null; view?: PaneView; expanded?: boolean; header?: Header | null }
 
 // Seeds the mod's $.state: a value answers reads until the mod writes that key.
 // The hooks sit beneath the plugin; next(e) reaches the kit's own state.
@@ -218,4 +218,66 @@ test('reconcileView returns to the list when the ref is gone', () => {
   expect(reconcileView(kept, ok())).toEqual(kept)
   expect(reconcileView({ mode: 'list' }, ok())).toEqual({ mode: 'list' })
   expect(reconcileView(kept, { kind: 'none', reason: 'x' })).toEqual({ mode: 'list' })
+})
+
+const HEADER: Header = { project: 'proj', place: 'feat-a · main' }
+
+test('the header heads the list', async ($, on) => {
+  seed(on, { load: ok(), header: HEADER })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(texts[0]?.text).toBe('proj')
+  expect(texts[0]?.props.bold).toBe(true)
+  expect(texts[1]?.text).toBe('feat-a · main')
+  expect(texts[1]?.props.dimColor).toBe(true)
+  expect((await ui.find({ type: 'Text', text: /active/ }))?.text).toBe('2 active, 1 draft · 1 deferred, 1 done')
+  await ui.unmount()
+})
+
+test('the header heads the detail view', async ($, on) => {
+  seed(on, { load: ok(), header: HEADER, view: { mode: 'detail', ref: 'atlas#2', detail: null } })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts[0]).toBe('proj')
+  expect(texts.indexOf('proj')).toBeLessThan(texts.indexOf('at#2 Blocked thing'))
+  await ui.unmount()
+})
+
+test('the header heads the no-collections reason', async ($, on) => {
+  seed(on, { load: { kind: 'none', reason: 'No Brindley collections in this repository' }, header: { project: 'proj', place: null } })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['proj', '─'.repeat(40), 'No Brindley collections in this repository'])
+  await ui.unmount()
+})
+
+test('the header heads loading', async ($, on) => {
+  seed(on, { load: null, header: HEADER })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text)).toEqual(['proj', 'feat-a · main', '─'.repeat(40), 'Loading initiatives…'])
+  await ui.unmount()
+})
+
+test('a long project name is cut to the pane width', async ($, on) => {
+  seed(on, { load: ok(), header: { project: 'x'.repeat(30), place: null } })
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 12 }, surface: 'terminal' })
+  const first = (await ui.findAll({ type: 'Text' }))[0]?.text ?? ''
+  expect(first).toEndWith('…')
+  expect(Array.from(first).length).toBeLessThanOrEqual(12)
+  await ui.unmount()
+})
+
+test("a dim rule the pane's width separates the header from the initiatives", async ($, on) => {
+  seed(on, { load: ok(), header: HEADER })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const rule = (await ui.findAll({ type: 'Text' }))[2]
+  expect(rule?.text).toBe('─'.repeat(40))
+  expect(rule?.props.dimColor).toBe(true)
+  await ui.unmount()
+})
+
+test('no header draws no rule', async ($, on) => {
+  seed(on, { load: ok() })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /─/ })).toBeUndefined()
+  await ui.unmount()
 })

@@ -3,8 +3,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Detail, Initiative, Load, PaneView } from '../types'
+import type { Detail, Header, Initiative, Load, PaneView } from '../types'
 import { NO_COLLECTIONS, loadDetail, loadSnapshot, type Io } from './lib/load'
+import { headerOf, type WorkingCopy } from './lib/header'
 import { DEFAULT_OPTIONS, resolveOptions, type Options } from './lib/options'
 import { reconcileView, renderPane, type PaneActions } from './lib/pane'
 import { applyPin, resolvePinArg } from './lib/pin'
@@ -23,6 +24,7 @@ const viewAtom = atom({ plugin: 'brindley-sidebar', key: 'view' } as const, { mo
   shape: 'view-1',
 })
 const expandedAtom = atom({ plugin: 'brindley-sidebar', key: 'expanded' } as const, false, { shape: 'expanded-1' })
+const headerAtom = atom({ plugin: 'brindley-sidebar', key: 'header' } as const, null as Header | null, { shape: 'header-1' })
 
 const closedKey = (checkout: string) => `closed:${checkout}`
 const pinKey = (checkout: string) => `pin:${checkout}`
@@ -45,6 +47,9 @@ let loadsStarted = 0
 let loadsLanded = 0
 let isRefreshing = false
 let isDirty = false
+// Whether a header detect runs: one at a time, so a slow one is not piled on
+// and an older one cannot land after a newer one.
+let isDetecting = false
 
 function ioOf($: EngineInterface): Io {
   return {
@@ -76,6 +81,27 @@ async function publish($: EngineInterface) {
 }
 
 /**
+ * The project header, from the session's working copy. Never fails: with no
+ * working copy, or a detect that refuses, it names the session's folder.
+ */
+async function detectHeader($: EngineInterface): Promise<void> {
+  if (isDetecting) return
+  isDetecting = true
+  try {
+    const root = await $.session.root()
+    let copy: WorkingCopy | null = null
+    try {
+      copy = await $.vcs.detect({ path: root })
+    } catch {
+      copy = null
+    }
+    await update($, headerAtom, () => headerOf(copy, root))
+  } finally {
+    isDetecting = false
+  }
+}
+
+/**
  * One load, awaited by its caller. Loads may overlap: each is numbered, and
  * one that lands after a newer one has landed is dropped. A failure after a
  * good load keeps the good one. Never wait on a load another dispatch started:
@@ -83,6 +109,8 @@ async function publish($: EngineInterface) {
  */
 async function loadNow($: EngineInterface): Promise<Load> {
   const seq = ++loadsStarted
+  // Beside the load, never holding it up.
+  void detectHeader($).catch(() => undefined)
   const load = await loadSnapshot(ioOf($), options.exclude, split)
   if (seq > loadsLanded) {
     loadsLanded = seq
@@ -172,6 +200,7 @@ export const register: Register = (on, rawOptions) => {
   loadsLanded = 0
   isRefreshing = false
   isDirty = false
+  isDetecting = false
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'initiatives', description: 'Show or hide the Brindley initiatives pane' })
@@ -258,6 +287,7 @@ export const register: Register = (on, rawOptions) => {
       load: await read($, loadAtom),
       view: await read($, viewAtom),
       expanded: await read($, expandedAtom),
+      header: await read($, headerAtom),
     }
 
     const showDetail = async (i: Initiative) => {

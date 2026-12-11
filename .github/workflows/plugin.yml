@@ -26,11 +26,15 @@ jobs:
       - name: Validate the plugin
         run: npx -y @anthropic-ai/claude-code@2.1.308 plugin validate --strict plugin
 
+      # The sidebar's header reads $.vcs, which 2.1.308 lacks. 2.1.345 refuses
+      # `plugin test` from the repository root (its files look like commands),
+      # so the tests run from the runner's temp folder.
       - name: Validate the sidebar
-        run: npx -y @anthropic-ai/claude-code@2.1.308 plugin validate --strict sidebar
+        run: npx -y @anthropic-ai/claude-code@2.1.345 plugin validate --strict sidebar
 
       - name: Test the sidebar
-        run: npx -y @anthropic-ai/claude-code@2.1.308 plugin test sidebar
+        working-directory: ${{ runner.temp }}
+        run: npx -y @anthropic-ai/claude-code@2.1.345 plugin test "$GITHUB_WORKSPACE/sidebar"
 
       - name: Check the plugin files all pin the same version
         run: node scripts/plugin-version.mjs --check "$(node -p 'require("./plugin/.claude-plugin/plugin.json").version')"
