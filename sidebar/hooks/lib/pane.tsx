@@ -2,13 +2,13 @@
 
 import type { EngineInterface, RenderInput } from 'claude-code'
 
-import type { Initiative, Load, PaneView } from '../../types'
+import type { Header, Initiative, Load, PaneView } from '../../types'
 import { glyphFor, rowsFor, summarise, typeMark } from './model'
 import type { Options } from './options'
 import { truncate } from './text'
 
 /** What the pane draws from: the mod's $.state values, read by the render hook. */
-export type PaneState = { load: Load | null; view: PaneView; expanded: boolean }
+export type PaneState = { load: Load | null; view: PaneView; expanded: boolean; header: Header | null }
 
 export type PaneActions = {
   toggle(): void
@@ -37,7 +37,30 @@ export function reconcileView(view: PaneView, load: Load | null): PaneView {
 export const countsLine = (c: ReturnType<typeof summarise>): string =>
   `${c.active} active, ${c.draft} draft · ${c.deferred} deferred, ${c.done} done`
 
+/** The project header, when there is one, over the body. */
 export function renderPane(
+  $: EngineInterface,
+  e: PaneInput,
+  state: PaneState,
+  options: Options,
+  actions: PaneActions,
+) {
+  const body = renderBody($, e, state, options, actions)
+  const { header } = state
+  if (header === null) return body
+  const { Box, Text } = $.ui.resolve(e)
+  const columns = Math.max(8, e.props.bodyColumns)
+  return (
+    <Box flexDirection="column">
+      <Text bold wrap="truncate">{truncate(header.project, columns)}</Text>
+      {header.place !== null && <Text dimColor wrap="truncate">{truncate(header.place, columns)}</Text>}
+      <Text dimColor>{'─'.repeat(columns)}</Text>
+      {body}
+    </Box>
+  )
+}
+
+function renderBody(
   $: EngineInterface,
   e: PaneInput,
   { load, view, expanded }: PaneState,

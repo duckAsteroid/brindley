@@ -76,6 +76,14 @@ function world(on: any, options: World = {}) {
     list: [...LIST],
     store: new Map<string, unknown>(Object.entries(options.store ?? {})),
     clock: mock.clock(on),
+    // What vcs.detect answers, and whether it refuses.
+    vcs: null as null | { vcs: string; root: string; mainRoot: string | null; branch: string | null; revision: string | null; defaultBranch: string | null; remote: string | null },
+    failVcs: false,
+    // The session's project root, as $.session.root() answers it.
+    root: '/r',
+    // vcs.detect calls made; while vcsGate is set, each waits on it.
+    vcsCalls: 0,
+    vcsGate: null as Promise<void> | null,
   }
   on('mcp.call', async (_: unknown, e: { server: string; tool: string; args?: Record<string, unknown> }) => {
     w.mcpCalls.push(e.tool)
@@ -102,6 +110,13 @@ function world(on: any, options: World = {}) {
     }
     if (e.tool === 'get') return { value: reply({ ref: 'atlas#1', body: '## Goal\n\nG.\n', dependencies: [], openQuestions: 0 }) }
     return { deny: `unexpected ${e.tool}` }
+  })
+  on('session.root', () => ({ value: w.root }))
+  on('vcs.detect', async () => {
+    w.vcsCalls++
+    if (w.vcsGate) await w.vcsGate
+    if (w.failVcs) throw new Error('detect refused')
+    return w.vcs
   })
   on('fs.read', (_: unknown, e: { path: string }) => ({ value: `---\nupdated: 2026-11-0${e.path.length % 9}\n---\n` }))
   on('ui.open', (_: unknown, e: { id: string; title?: string }) => {
@@ -388,4 +403,52 @@ test('pressing a row loads its detail', async ($, on) => {
   expect(w.mcpCalls).toContain('get')
   expect((await ui.find({ type: 'Text', text: 'G.' }))?.text).toBe('G.')
   await ui.unmount()
+})
+
+const PROJ = { vcs: 'git', root: '/d/proj', mainRoot: '/d/proj', branch: 'main', revision: 'r', defaultBranch: 'main', remote: null }
+
+test('the header shows project and branch after session start', async ($, on) => {
+  const w = world(on)
+  w.vcs = { ...PROJ }
+  w.root = '/d/proj'
+  await start($, w)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport: FULLSCREEN })
+  const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+  expect(texts.slice(0, 2)).toEqual(['proj', 'main'])
+  await ui.unmount()
+})
+
+test('a branch switch shows within one refresh', async ($, on) => {
+  const w = world(on)
+  w.vcs = { ...PROJ }
+  w.root = '/d/proj'
+  await start($, w)
+  w.vcs = { ...PROJ, branch: 'next' }
+  await w.clock.advance(5000)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport: FULLSCREEN })
+  expect((await ui.findAll({ type: 'Text' })).map(t => t.text).slice(0, 2)).toEqual(['proj', 'next'])
+  await ui.unmount()
+})
+
+test('detection failing falls back to the session folder and the list still loads', async ($, on) => {
+  const w = world(on)
+  w.failVcs = true
+  await start($, w)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal', viewport: FULLSCREEN })
+  const texts = await ui.findAll({ type: 'Text' })
+  expect(texts[0]?.props.bold).toBe(true)
+  expect(texts[0]?.text).toBe('r')
+  expect((await ui.find({ type: 'Text', text: /active/ }))?.text).toBe('3 active, 0 draft · 0 deferred, 0 done')
+  await ui.unmount()
+})
+
+test('a detect that never answers is not asked again on top of itself', async ($, on) => {
+  const w = world(on)
+  w.vcsGate = new Promise<void>(() => undefined)
+  await start($, w)
+  const before = w.vcsCalls
+  await w.clock.advance(5000)
+  await w.clock.advance(5000)
+  expect(before).toBe(1)
+  expect(w.vcsCalls).toBe(1)
 })

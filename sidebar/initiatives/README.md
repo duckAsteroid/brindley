@@ -30,6 +30,8 @@ flowchart RL
 
 ### Completed
 
-_None._
+| # | Initiative | Type | Updated |
+|---|------------|------|---------|
+| 2 | [Project, worktree and branch header in the pane](done/02-project-worktree-and-branch-header-in-the-pane.md) | feature | 2026-12-11 |
 
 <!-- brindley:generated:end -->
